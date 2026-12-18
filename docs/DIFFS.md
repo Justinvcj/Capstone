@@ -1,0 +1,33 @@
+# DIFFS — what changed, and where we differ from the spec
+
+Two sections:
+1. **Spec deviations** — every place we differ from the case study (so you can defend it in the viva).
+2. **Daily change log** — one entry per executed day: what files changed and why.
+
+## 1. Spec deviations
+| # | Spec says | We do | Why | Decision |
+|---|---|---|---|---|
+| X1 | 5 layers: entity, dao, exception, util, main | + `service` (and `service.realtime`) | Service-layer tests need a layer above the DAO; course plan lists `service` | D-02 |
+| X2 | JDK 21 or later | JDK 25 LTS | course baseline | D-01 |
+| X3 | `DocumentSnapshot.TakenAt` timestamp | `DATETIME(6)` | µs ordering for restore, no 2038 limit | MODELS §1 |
+| X4 | 2 exceptions | 2 + `SectionLockedException` | clear error for locked ranges | D-09 |
+| X5 | (not specified) | extra `SessionAudit` table + triggers, views, procedures | course Days 9–10 SQL topics | MODELS §1 |
+| X6 | (not specified) | extra interface `IOperationRecorder` (batch insert) | keeps the 8-method interface exact while satisfying batch rule | ARCHITECTURE §2 |
+| X7 | `CreatedAt` DATE ("date and time" in description) | DATE | follow the type | D-17 |
+
+## 2. Daily change log
+Template:
+```
+### Day NN — <title> (<date you did it>)
+- Added: …
+- Changed: …
+- Removed: …
+- Tests: N passing (was M)
+- Commit: <sha>  Tag: <tag if any>
+- Notes: …
+```
+
+### Day 00 — Project docs created
+- Added: `CLAUDE.md`, `AGENTS.md`, `docs/*` (PRD, CONSTRAINTS, ARCHITECTURE, DECISIONS, FLOW, HANDOVER, CHECKLIST, BUGS, ROADMAP, ROLLBACK, DEPENDENCIES, DIFFS, ENV.template, MODELS), `plan/PLAN.md`, `plan/Day-01.md … Day-26.md`.
+- No code yet.
+- Added `LEARNING.md` (daily study guide, Day 0 filled); `CLAUDE.md`/`AGENTS.md` now require updating it on every executed day.
