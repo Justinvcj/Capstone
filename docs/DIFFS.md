@@ -39,3 +39,11 @@ Template:
 - Changed: HANDOVER, CHECKLIST (C-1), this file.
 - Tests: 0 JUnit (labs self-check their results; all five print correct output).
 - Notes: Maven not installed and `mysql` not on PATH — logged in HANDOVER blockers.
+
+### Day 02 — Problem framing + DS decision table (2026-12-19)
+- Added: `docs/PROBLEM_FRAMING.md` (problem statement, stakeholders, entity list with 6 relationships, assumptions, DS decision table with 9 entries).
+- Added: `labs/day02/IntervalLocks.java`, `SlidingThroughput.java`, `SnapshotLookup.java`, `PresenceGraph.java`, `COMPLEXITY.md`.
+- Added: LEARNING.md Day 02 section + 7 new glossary terms.
+- Changed: HANDOVER, CHECKLIST (C-2), this file.
+- Tests: 0 JUnit (labs self-check; all four print "All checks passed").
+- Notes: GitHub remote added (`origin` → `https://github.com/Justinvcj/Capstone.git`), Day 1 pushed.

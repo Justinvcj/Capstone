@@ -17,7 +17,8 @@
 - [Glossary](#glossary)
 - [Day 0 — The project explained](#day-0--the-project-explained)
 - [Day 01 — Setup + DSA labs on CollabSpace data](#day-01--setup--dsa-labs-on-collabspace-data)
-- Day 2 … Day 26 — added as each day is executed
+- [Day 02 — Problem framing + data-structure decisions](#day-02--problem-framing--data-structure-decisions)
+- Day 3 … Day 26 — added as each day is executed
 
 ---
 
@@ -70,7 +71,7 @@ Meanwhile, every 30 s, the sweeper closes anyone silent for ≥ 2 minutes.
 |---|---|---|---|---|---|
 | 0 | Project explained | ☑ | ☐ | — | ☐ |
 | 1 | DSA labs + setup | ☑ | ☐ | ☐ | ☐ |
-| 2 | Problem framing | ☐ | ☐ | ☐ | ☐ |
+| 2 | Problem framing | ☑ | ☐ | ☐ | ☐ |
 | 3 | Backlog | ☐ | ☐ | ☐ | ☐ |
 | 4 | Sprint 1 plan | ☐ | ☐ | ☐ | ☐ |
 | 5 | Schema + seed | ☐ | ☐ | ☐ | ☐ |
@@ -112,12 +113,18 @@ Added to as new terms appear. Alphabetical.
 | Greedy | keep the best choice so far, never go back | top-N heap |
 | Min-heap | tree-shaped structure whose smallest element is always on top (`PriorityQueue`) | `TopDocuments` |
 | Stable sort | equal keys keep their original order | merge sort in `OpSort` |
+| Adjacency list | a graph stored as a map from each node to its neighbours | `PresenceGraph` user↔doc HashMaps |
+| Bipartite graph | a graph with two kinds of nodes where edges only cross between kinds | user↔document presence |
+| BFS (Breadth-First Search) | visit all neighbours, then neighbours' neighbours, level by level | `PresenceGraph.collaboratorsBFS` |
+| floorEntry | TreeMap method: the entry with the largest key ≤ the given key | `SnapshotLookup`, `IntervalLocks` |
 | Heartbeat | a "still here" signal; here, any op updates `LastSeenAt` | `Session.touch` |
 | Operational Transformation (OT) | adjusting an edit's position to account for edits that happened at the same time, so everyone converges | `MergeUtil`, `transformAgainst` |
 | Presence | who is currently in a document | `PresenceAggregator`, `vw_live_presence` |
 | Revision | how many ops a document has had applied; an editor's `baseRevision` is the version it last saw | `CollabEngine.DocState` |
 | Snapshot | saved full copy of a document's text at a moment | `DocumentSnapshot` |
+| Sliding window | keep only recent items in a deque; evict old ones from the front | `SlidingThroughput`, `ThroughputCounter` |
 | Stale session | a session silent for ≥ 120 s | `StaleSessionSweeper` |
+| TreeMap | sorted map backed by a red-black BST; O(log n) operations | `IntervalLocks`, `SnapshotLookup` |
 | Virtual thread | a very cheap Java thread (JDK 21+), good for thousands of mostly-waiting tasks | `EditorProducer` |
 
 ---
@@ -289,6 +296,168 @@ Java 11+ can run a single `.java` file directly, with no separate `javac` step. 
 
 ### New glossary terms
 Back-pressure, Big-O, Binary search, Circular queue, Divide and conquer, Greedy, Min-heap, Stable sort (added to the Glossary above).
+
+---
+
+## Day 02 — Problem framing + data-structure decisions
+
+### What we built today (2–4 sentences)
+We wrote the **problem framing document** (`docs/PROBLEM_FRAMING.md`) that pins down what CollabSpace is, who it's for, what entities exist, what we assume, and which data structure solves each need. We also built **4 labs** in `labs/day02/` that demonstrate the trickier structures from the decision table: TreeMap-based interval overlap detection, a sliding-window throughput counter, snapshot lookup by time, and a bipartite presence graph with BFS.
+
+### Why it matters for CollabSpace
+Everything from here on — the backlog (Day 3), the schema (Day 5), the Java domain model (Day 13), the real-time pipeline (Day 18) — traces back to this framing. The decision table is especially important: when the trainer asks "why did you use a TreeMap for section locks?" you point here.
+
+### Concepts you learned
+
+**1. TreeMap and `floorEntry` / `ceilingEntry`**
+A `TreeMap` is a sorted map backed by a red-black tree (a self-balancing binary search tree). Unlike a `HashMap` (O(1) but unordered), a `TreeMap` keeps keys in sorted order and supports O(log n) neighbour lookups.
+
+```java
+// From labs/day02/IntervalLocks.java — checking for overlap
+Map.Entry<Integer, Integer> floor = locks.floorEntry(start);
+if (floor != null && floor.getValue() > start) {
+    return false;   // floor's end extends past our start → overlap
+}
+Map.Entry<Integer, Integer> ceiling = locks.ceilingEntry(start);
+if (ceiling != null && ceiling.getKey() < end) {
+    return false;   // ceiling starts before our end → overlap
+}
+```
+`floorEntry(key)` returns the entry with the greatest key ≤ `key`. `ceilingEntry(key)` returns the entry with the smallest key ≥ `key`. Together they check the two neighbours that could overlap — no need to scan the whole map.
+
+**2. Sliding window with a Deque**
+A sliding window keeps only the most recent events within a time span. We use an `ArrayDeque` as a FIFO: new timestamps go to the tail, expired ones are evicted from the head. Each timestamp enters once and leaves once, so the amortised cost per event is O(1).
+
+```java
+// From labs/day02/SlidingThroughput.java — evicting old timestamps
+private void evict(long nowNanos) {
+    long cutoff = nowNanos - windowNanos;
+    while (!window.isEmpty() && window.peekFirst() <= cutoff) {
+        window.pollFirst();
+    }
+}
+```
+CollabSpace's dashboard will use exactly this pattern in `ThroughputCounter` to show "operations merged per second".
+
+**3. Bipartite graph + BFS**
+Presence data is naturally a bipartite graph: one kind of node is a user, the other is a document, and edges mean "user has an active session on document". We store it as two `HashMap`s (user→docs, doc→users). BFS from a user visits their documents, then the other users on those documents — a 2-hop traversal that answers "who is collaborating with user X?".
+
+```java
+// From labs/day02/PresenceGraph.java — BFS to find collaborators
+Set<String> startDocs = userToDocs.getOrDefault(startUser, Set.of());
+for (String doc : startDocs) {
+    queue.add(doc);
+}
+while (!queue.isEmpty()) {
+    String doc = queue.poll();
+    for (String user : docToUsers.getOrDefault(doc, Set.of())) {
+        if (!user.equals(startUser) && visited.add(user)) {
+            // direct co-editor found
+        }
+    }
+}
+```
+
+**4. Two-pointer interval merge**
+Given a list of possibly-overlapping intervals, we sort by start and then walk with a "current" pointer that extends whenever the next interval overlaps. This is the classic sweep-line approach: O(k log k) for the sort plus O(k) for the scan.
+
+```java
+// From labs/day02/IntervalLocks.java — merge overlapping intervals
+if (next[0] <= current[1]) {
+    current[1] = Math.max(current[1], next[1]);  // extend
+} else {
+    merged.add(current);
+    current = next;  // start a new interval
+}
+```
+
+**5. `ConcurrentHashMap` vs `HashMap`**
+When multiple threads read and write a map at the same time, `HashMap` can corrupt its internal array (infinite loops in old Java, wrong values in new Java). `ConcurrentHashMap` splits the map into segments, each with its own lock, so threads mostly don't block each other. We'll use it everywhere in the real-time pipeline (Day 18).
+
+### Walk through the code
+| File | Lines | What to notice |
+|---|---|---|
+| `docs/PROBLEM_FRAMING.md` | §1 | Problem statement in ≤ 150 words — the "elevator pitch" for CollabSpace |
+| `docs/PROBLEM_FRAMING.md` | §3 | Entity list with all 6 relationships — this becomes the ER diagram on Day 5 |
+| `docs/PROBLEM_FRAMING.md` | §5 | DS decision table: 9 rows, each with a need, structure, why, and complexity |
+| `labs/day02/IntervalLocks.java` | lines 24–37 | `tryLock` using `floorEntry` + `ceilingEntry` — only 2 checks instead of scanning all locks |
+| `labs/day02/IntervalLocks.java` | lines 55–76 | Two-pointer interval merge after sorting |
+| `labs/day02/SlidingThroughput.java` | lines 27–34 | `record` + `evict` — the sliding window pattern |
+| `labs/day02/SnapshotLookup.java` | lines 26–29 | `floorEntry` for "latest snapshot at or before T" |
+| `labs/day02/PresenceGraph.java` | lines 51–69 | BFS from a user through documents to other users |
+| `labs/day02/COMPLEXITY.md` | whole file | Complexity of each lab + comparison with Day 1 structures |
+
+### How it connects
+- **Builds on Day 1:** Day 1's `TopDocuments` used a `PriorityQueue` (also a tree); Day 2's `TreeMap` is a more flexible tree that supports arbitrary key lookup. Day 1's `UndoStack` used a bounded queue; Day 2's sliding window uses a `Deque` for similar FIFO eviction.
+- **Used by later days:** The entity list feeds the ER diagram (Day 5) and the Java entity classes (Day 13). The DS decision table feeds the real-time pipeline design (Day 18). The TreeMap interval check becomes `SectionLock` overlap logic. The sliding-window pattern becomes `ThroughputCounter`. The presence graph pattern becomes `PresenceAggregator`.
+
+### Commands you ran and what the output means
+```
+> java labs/day02/IntervalLocks.java
+  [PASS] lock [0,10)                        ← first lock always succeeds
+  [PASS] lock [5,15) overlaps               ← [5,15) hits [0,10) → rejected
+  [PASS] lock [10,20) adjacent              ← starts exactly where [0,10) ends → no overlap
+  [PASS] lock [25,30)                       ← far away → fine
+  [PASS] lock [19,26) double overlap        ← overlaps both [10,20) and [25,30)
+  [PASS] lock [5,9) after unlock [0,10)     ← [0,10) removed, [5,9) doesn't reach [10,20)
+  [PASS] lock [5,15) still overlaps [10,20) ← even after the first unlock, [10,20) blocks [5,15)
+  merge: [1,6) [8,11) [15,20)              ← 6 intervals merged into 3
+
+> java labs/day02/SlidingThroughput.java
+  5 ops at t=0, 8 at t=0.5s, 3 at t=1.0s (first 5 evicted), 0 at t=1.5s
+  burst of 100 at t=2.0s → all evicted by t=3.0s
+
+> java labs/day02/SnapshotLookup.java
+  before first snapshot → null, at t1 → 'Hello', between → still 'Hello', etc.
+
+> java labs/day02/PresenceGraph.java
+  Alice's collaborators = [Bob], Bob's = [Alice, Carol], Dave's = [] (alone)
+  After Bob leaves doc1, Alice has no collaborators
+```
+
+### Mistakes people make with this (and what we did instead)
+1. **Using a list to check lock overlaps** — O(n) per check. We used a `TreeMap` for O(log n).
+2. **Fixed-bucket throughput counter** — counting in fixed 1-second buckets gives stale readings at bucket boundaries (you might show 0 ops/sec right after a burst ended 0.1 s ago). A sliding window always reflects the true last second.
+3. **Strict `<` for window eviction** — if the cutoff is `nowNanos - windowNanos` and you use `<`, events at exactly the boundary stay in the window forever. We use `<=` to evict them.
+4. **Forgetting that `floorEntry` can return `null`** — if you call `floorEntry` on an empty TreeMap or with a key smaller than all existing keys, you get `null`. Always check.
+5. **Using `HashMap` in multithreaded code** — works fine in labs (single-threaded), but in the pipeline we'll need `ConcurrentHashMap`. The labs note this.
+
+### Viva questions
+
+1. Why did we choose a `TreeMap` for section locks instead of an `ArrayList` of intervals?
+   <details><summary>answer</summary>A TreeMap keeps entries sorted by key, so `floorEntry(start)` and `ceilingEntry(start)` find the two possible overlapping neighbours in O(log n). An ArrayList would need an O(n) scan every time we check for overlap.</details>
+
+2. What does `floorEntry(key)` return, and what is its time complexity?
+   <details><summary>answer</summary>It returns the entry with the greatest key that is less than or equal to the given key, or null if no such entry exists. It costs O(log n) because TreeMap is a red-black BST and it walks from root to leaf.</details>
+
+3. What is a sliding window, and why is it O(1) amortised per event?
+   <details><summary>answer</summary>A sliding window keeps events from the most recent time span in a deque. Each event enters the deque once (addLast) and leaves once (pollFirst). Over n events, there are at most n adds and n removes = O(2n) = O(n) total work, so O(1) per event amortised.</details>
+
+4. Why is the presence data modelled as a bipartite graph? What would BFS give you?
+   <details><summary>answer</summary>Users and documents are two distinct kinds of nodes, and edges only connect a user to a document (never user-to-user or doc-to-doc). BFS from a user traverses their documents, then the other users on those documents — giving all direct collaborators in O(d + u) where d = docs and u = co-editors.</details>
+
+5. What makes a HashMap degrade, and why does `ConcurrentHashMap` matter with threads?
+   <details><summary>answer</summary>If many keys hash to the same bucket, lookups degrade from O(1) to O(log n) (tree buckets in Java 8+). With threads, `HashMap` has no synchronisation — two threads resizing or writing at the same time can corrupt the internal array. `ConcurrentHashMap` uses fine-grained locking (segment-level) so multiple threads can read and write concurrently without blocking each other.</details>
+
+6. In the interval merge algorithm, why must we sort by start before scanning?
+   <details><summary>answer</summary>If the intervals aren't sorted, a later interval with a smaller start could overlap an earlier one that we already closed. Sorting by start lets us walk left-to-right, knowing that the only possible overlap is with the current interval — one pass, O(k) after sorting.</details>
+
+7. What is the difference between a `TreeMap` and a `PriorityQueue`? When would you pick each?
+   <details><summary>answer</summary>Both use balanced trees internally. A PriorityQueue (min-heap) only gives efficient access to the smallest element (peek/poll in O(1)/O(log n)). A TreeMap gives O(log n) access to any key plus neighbours (floor, ceiling, range). Pick PriorityQueue for top-N or scheduling; pick TreeMap when you need key lookup, ranges, or ordered iteration.</details>
+
+8. The `SlidingThroughput` eviction uses `<=` instead of `<`. What would go wrong with `<`?
+   <details><summary>answer</summary>With `<`, events at exactly the cutoff boundary (`nowNanos - windowNanos`) would never be evicted — they'd stay in the deque forever, inflating the count. Using `<=` ensures events whose age equals the window size are correctly evicted.</details>
+
+### Try it yourself (10 min)
+
+1. In `IntervalLocks.java`, add a lock `[20, 25)` after the existing `[10, 20)` and `[25, 30)`. Predict: will it succeed? (Yes — it's exactly adjacent to both.) Run it and check.
+
+2. In `SlidingThroughput.java`, change the window from `ONE_SEC` to `ONE_SEC * 2` (a 2-second window). Run it. Expected: the "3 ops at t=1.0s" test should now show 8 (because the first 5 ops at t=0 are still within 2 seconds). Change it back.
+
+3. In `PresenceGraph.java`, add `graph.connect("Carol", "doc3")` after Dave's connection. Run it. Expected: Dave's collaborators are now `[Carol]` instead of `[]`, and Carol's collaborators are `[Bob, Dave]`. (Remove it after.)
+
+### New glossary terms
+Adjacency list, Bipartite graph, BFS, floorEntry, Sliding window, TreeMap (added to the Glossary above).
 
 ---
 

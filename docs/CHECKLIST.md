@@ -41,7 +41,7 @@ Update this file at the end of every day (the agent does it when executing a day
 | Day | Deliverable | Done |
 |---|---|---|
 | 1 | DSA labs on CollabSpace data + complexity note | ☑ |
-| 2 | Problem statement + entity list + DS decision table | ☐ |
+| 2 | Problem statement + entity list + DS decision table | ☑ |
 | 3 | Product backlog with stories, AC, DoR/DoD, points (JIRA) | ☐ |
 | 4 | Sprint 1 backlog, sprint goal, impediment log, retro actions | ☐ |
 | 5 | `01_schema.sql` + `02_seed_data.sql` + ER diagram | ☐ |
