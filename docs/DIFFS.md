@@ -31,3 +31,11 @@ Template:
 - Added: `CLAUDE.md`, `AGENTS.md`, `docs/*` (PRD, CONSTRAINTS, ARCHITECTURE, DECISIONS, FLOW, HANDOVER, CHECKLIST, BUGS, ROADMAP, ROLLBACK, DEPENDENCIES, DIFFS, ENV.template, MODELS), `plan/PLAN.md`, `plan/Day-01.md … Day-26.md`.
 - No code yet.
 - Added `LEARNING.md` (daily study guide, Day 0 filled); `CLAUDE.md`/`AGENTS.md` now require updating it on every executed day.
+
+### Day 01 — Setup + DSA labs (2026-12-19)
+- Added: git repo (`main`), `.gitignore`, `.gitattributes`, `README.md` stub, folder skeleton (`src/main/java/com/collabspace/{entity,dao,service/realtime,exception,util,main}`, `src/test/java`, `sql/`, `labs/`, `docs/screenshots/`).
+- Added: `labs/day01/OpSearch.java`, `OpSort.java`, `DuplicateSessions.java`, `TopDocuments.java`, `UndoStack.java`, `COMPLEXITY.md`.
+- Added: LEARNING.md Day 01 section + 8 glossary terms.
+- Changed: HANDOVER, CHECKLIST (C-1), this file.
+- Tests: 0 JUnit (labs self-check their results; all five print correct output).
+- Notes: Maven not installed and `mysql` not on PATH — logged in HANDOVER blockers.
